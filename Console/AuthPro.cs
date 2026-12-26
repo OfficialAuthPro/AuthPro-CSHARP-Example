@@ -244,7 +244,7 @@ namespace AuthPro
             {
                 try { Hwid = GetHwid(); } catch (Exception) { return Fail("Could not read the hardware ID"); }
             }
-            var reply = await SendAsync("/v1/project/status", "{\"name\":" + Json.Quote(Name) + F("ownerid", OwnerId) + F("client_version", Version) + "}").ConfigureAwait(false);
+            var reply = await SendAsync("/v1/project/status", "{\"name\":" + Json.Quote(Name) + F("ownerid", OwnerId) + F("client_version", Version) + F("hash", ProgramHash()) + "}").ConfigureAwait(false);
             // An unknown name/ownerid gets an unsigned reply, so it lands here too.
             if (reply.SignatureInvalid) return Fail("Server response signature is invalid; check name, ownerid and public key (dashboard > Settings > Application credentials)");
             if (!Finish(reply)) return false;
@@ -470,6 +470,29 @@ namespace AuthPro
             if (stop == null) return;
             stop.Cancel();
             try { monitorTask?.Wait(TimeSpan.FromSeconds(15)); } catch (Exception) { }
+        }
+
+        /// <summary>SHA-256 of the program, for the application's hash check. Empty if it can't be read.
+        /// .NET: the program's own .dll (or the single-file .exe). Unity: GameAssembly.dll (IL2CPP)
+        /// or Managed/Assembly-CSharp.dll (Mono); empty in the Editor.</summary>
+        public static string ProgramHash()
+        {
+            try
+            {
+#if UNITY_5_3_OR_NEWER
+                string data = UnityEngine.Application.dataPath;
+                string path = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(data) ?? "", "GameAssembly.dll");
+                if (!System.IO.File.Exists(path)) path = System.IO.Path.Combine(data, "Managed", "Assembly-CSharp.dll");
+#else
+                string path = System.Reflection.Assembly.GetEntryAssembly()?.Location;
+                if (string.IsNullOrEmpty(path)) path = Environment.ProcessPath; // single-file apps have no .dll on disk
+#endif
+                if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return "";
+                using (var sha = SHA256.Create())
+                using (var file = System.IO.File.OpenRead(path))
+                    return string.Concat(sha.ComputeHash(file).Select(b => b.ToString("x2")));
+            }
+            catch (Exception) { return ""; }
         }
 
         /// <summary>Windows: "MachineGuid:UserSID", the value the C++ library sends. Linux: "machine-id:uid".
