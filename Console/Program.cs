@@ -14,7 +14,7 @@ namespace AuthProExample
             ownerId: " ",// Owner ID
             version: "1.0",// Version (must match when "Require version match" is on)
             url: "https://authpro.cc",// URL
-            publicKey: " ");                 // Public key
+            publicKey: " ");// Public key
 
         static string Ask(string prompt)
         {
