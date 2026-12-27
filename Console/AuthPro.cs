@@ -293,17 +293,18 @@ namespace AuthPro
             return Finish(reply) && B(reply.Object(), "blacklisted");
         }
 
-        async Task<string> ReadValueAsync(string path, string name)
+        async Task<string> ReadValueAsync(string path, string name, bool needSession)
         {
-            if (!Ready(true)) return "";
+            if (!Ready(needSession)) return "";
             var reply = await PostAsync(path, F("name", name) + SessionFields()).ConfigureAwait(false);
             return Finish(reply) ? S(reply.Object(), "value") : "";
         }
 
-        /// <summary>Global application variable (requires a login).</summary>
-        public Task<string> VarAsync(string name) => ReadValueAsync("/v1/variable/get", name);
+        /// <summary>Global application variable. Public variables (dashboard: "Require client authentication"
+        /// off) can be read after InitAsync() without a login; the others need a login.</summary>
+        public Task<string> VarAsync(string name) => ReadValueAsync("/v1/variable/get", name, false);
         /// <summary>Per-user variable (account logins only).</summary>
-        public Task<string> GetVarAsync(string name) => ReadValueAsync("/v1/user/variable/get", name);
+        public Task<string> GetVarAsync(string name) => ReadValueAsync("/v1/user/variable/get", name, true);
 
         public async Task<bool> SetVarAsync(string name, string value) =>
             Ready(true) && Finish(await PostAsync("/v1/user/variable/set", F("name", name) + F("value", value) + SessionFields()).ConfigureAwait(false));
@@ -323,6 +324,11 @@ namespace AuthPro
             if (user.Length > 128) user = user.Substring(0, 128);
             return Ready(true) && Finish(await PostAsync("/v1/log", F("message", message) + F("pc_user", user) + SessionFields()).ConfigureAwait(false));
         }
+
+        /// <summary>Sends a named event (requires a login): it is logged and delivered to dashboard webhooks
+        /// subscribed to "client.&lt;name&gt;" or "*". name: 1-128 characters; details: up to 4096.</summary>
+        public async Task<bool> EventAsync(string name, string details = "") =>
+            Ready(true) && Finish(await PostAsync("/v1/events", F("event", name) + F("details", details) + SessionFields()).ConfigureAwait(false));
 
         /// <summary>Returns a file's bytes (empty on failure).</summary>
         public async Task<byte[]> DownloadAsync(string fileId)
@@ -406,6 +412,40 @@ namespace AuthPro
             bool ok = Ready(true) && Finish(await PostAsync("/v1/session/end", SessionFields()).ConfigureAwait(false));
             Token = "";
             return ok;
+        }
+
+        // Process-local login retry backoff, 1 s doubling to 60 s (server rate limits stay authoritative).
+        static readonly object lockoutGate = new object();
+        static int loginFailures;
+        static long blockedUntil; // Stopwatch timestamp: immune to system clock changes
+
+        public static bool LockoutActive => LockoutRemainingMs > 0;
+
+        public static long LockoutRemainingMs
+        {
+            get
+            {
+                lock (lockoutGate)
+                {
+                    long left = blockedUntil - System.Diagnostics.Stopwatch.GetTimestamp();
+                    return left <= 0 ? 0 : (left * 1000 + System.Diagnostics.Stopwatch.Frequency - 1) / System.Diagnostics.Stopwatch.Frequency;
+                }
+            }
+        }
+
+        public static void RecordLoginFailure()
+        {
+            lock (lockoutGate)
+            {
+                loginFailures = Math.Min(loginFailures + 1, 7);
+                long seconds = Math.Min(1 << (loginFailures - 1), 60);
+                blockedUntil = System.Diagnostics.Stopwatch.GetTimestamp() + seconds * System.Diagnostics.Stopwatch.Frequency;
+            }
+        }
+
+        public static void ResetLockout()
+        {
+            lock (lockoutGate) { loginFailures = 0; blockedUntil = 0; }
         }
 
         /// <summary>True when the logged-in key or account held this level, enabled and unexpired, at login.</summary>

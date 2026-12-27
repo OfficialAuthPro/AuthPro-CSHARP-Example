@@ -66,7 +66,7 @@ app.StopSessionMonitor();
 ## Variables
 
 ```csharp
-string value = await app.VarAsync("name"); // global variable
+string value = await app.VarAsync("name"); // global variable (public ones work before login)
 value = await app.GetVarAsync("name");     // user variable (account logins only)
 await app.SetVarAsync("name", "value");
 ```
@@ -87,6 +87,15 @@ string body = await app.WebhookAsync("webhook_id", "{\"key\":\"value\"}"); // th
 
 ```csharp
 await app.LogAsync("message"); // shows in the Client logs tab
+await app.EventAsync("update_check", "1.2.0"); // also sent to webhooks subscribed to client.update_check
+```
+
+## Login retry backoff
+
+```csharp
+if (AuthPro.Api.LockoutActive) Console.WriteLine($"Wait {AuthPro.Api.LockoutRemainingMs / 1000 + 1} s");
+else if (!await app.LoginAsync(user, pass)) AuthPro.Api.RecordLoginFailure(); // 1 s, doubling up to 60 s
+else AuthPro.Api.ResetLockout();
 ```
 
 ## Chat
