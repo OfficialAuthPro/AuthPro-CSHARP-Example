@@ -6,10 +6,6 @@
 //
 // Every call reports its outcome in Response.Success / Response.Message and never throws.
 // Copy the five values from the dashboard: Settings > Application credentials.
-//
-// Every response must carry a valid ECDSA P-256 signature from your application's key, bound to the
-// request it answers, so a fake server cannot answer "logged in". The check is written in managed code
-// (System.Numerics) because Unity's runtime has no usable ECDsa. HTTPS is required.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
