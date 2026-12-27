@@ -8,7 +8,6 @@ C# example for [AuthPro](https://authpro.cc), the hosted license key and account
 
 We provide **no support** for adding AuthPro to your applications. If this page and the documentation aren't enough, learn more about C# first.
 
-
 ## Requirements
 
 - .NET 6 or newer, or .NET Framework 4.7.2+. The example targets .NET 8. No NuGet packages.
