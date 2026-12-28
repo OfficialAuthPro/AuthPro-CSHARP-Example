@@ -1,4 +1,3 @@
-// AuthPro C# example: start-up checks, the four ways to sign in, login data, session monitor, logout.
 using System;
 using System.Diagnostics;
 using System.Threading;
@@ -10,11 +9,11 @@ namespace AuthProExample
     {
         // Copy these five values from the dashboard: Settings > Application credentials.
         static readonly AuthPro.Api App = new AuthPro.Api(
-            name: " ",// Application name
-            ownerId: " ",// Owner ID
-            version: "1.0",// Version (must match when "Require version match" is on)
-            url: "https://authpro.cc",// URL
-            publicKey: " ");// Public key
+            name: " ", // Application name
+            ownerId: " ", // Owner ID
+            version: "1.0", // Version (must match when "Require version match" is on)
+            url: "https://authpro.cc", // URL
+            publicKey: " "); // Public key
 
         static string Ask(string prompt)
         {
