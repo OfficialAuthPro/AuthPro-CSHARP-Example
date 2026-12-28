@@ -125,6 +125,7 @@ await app.BanAsync("reason"); // disables the account or key and blacklists this
 ```csharp
 await app.FetchStatsAsync();
 Console.WriteLine($"{app.AppData.NumUsers} {app.AppData.NumOnlineUsers} {app.AppData.NumKeys}");
+List<string> online = await app.FetchOnlineAsync();  // usernames online in the last 5 minutes
 ```
 
 ## Log out

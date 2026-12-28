@@ -84,6 +84,7 @@ namespace AuthPro
             public int Status;
             public byte[] Body = new byte[0];
             public bool SignatureInvalid;
+            public bool NotFound;  // an unsigned 404: no application has this name and ownerid
             public int RetryAfter;
             public Dictionary<string, object> Object() => Json.Parse(Encoding.UTF8.GetString(Body)) as Dictionary<string, object>;
         }
@@ -115,7 +116,10 @@ namespace AuthPro
                             string signature = Header(response, "X-AuthPro-Signature"), timestamp = Header(response, "X-AuthPro-Timestamp");
                             string message = "AUTHPRO-SIG-V2\n" + nonce + "\n" + timestamp + "\n" + status.ToString(CultureInfo.InvariantCulture) + "\nPOST\n" +
                                 request.RequestUri.AbsolutePath + "\n" + Sha256Hex(requestBytes) + "\n" + Sha256Hex(data);
-                            if (!P256.VerifyHeader(point, Encoding.UTF8.GetBytes(message), signature, timestamp)) return new Reply { SignatureInvalid = true };
+                            // The server cannot sign for an application it cannot find, so an unsigned 404 means a wrong name or ownerid.
+                            // Only InitAsync's error message depends on it; the reply is still refused.
+                            if (!P256.VerifyHeader(point, Encoding.UTF8.GetBytes(message), signature, timestamp))
+                                return new Reply { SignatureInvalid = true, NotFound = status == 404 && signature.Length == 0 };
                         }
                         return new Reply { Status = status, Body = data, RetryAfter = retryAfter };
                     }
@@ -233,7 +237,11 @@ namespace AuthPro
         {
             appId = "";
             AppData = new AppData();
-            if (PublicKey.Length == 0) return Fail("A public key is required (dashboard > Settings > Application credentials)");
+            const string where = " (dashboard > Settings > Application credentials)";
+            if (string.IsNullOrWhiteSpace(Name)) return Fail("name is missing" + where);
+            if (string.IsNullOrWhiteSpace(OwnerId)) return Fail("ownerid is missing" + where);
+            if (string.IsNullOrWhiteSpace(PublicKey)) return Fail("public key is missing" + where);
+            if (P256.ParsePublicKey(PublicKey) == null) return Fail("public key is not valid; copy it again" + where);
             if (!Uri.TryCreate(Url, UriKind.Absolute, out var uri) || uri.Scheme != "https")
                 return Fail("url must start with https://");
             if (Hwid.Length == 0)
@@ -241,8 +249,8 @@ namespace AuthPro
                 try { Hwid = GetHwid(); } catch (Exception) { return Fail("Could not read the hardware ID"); }
             }
             var reply = await SendAsync("/v1/project/status", "{\"name\":" + Json.Quote(Name) + F("ownerid", OwnerId) + F("client_version", Version) + F("hash", ProgramHash()) + "}").ConfigureAwait(false);
-            // An unknown name/ownerid gets an unsigned reply, so it lands here too.
-            if (reply.SignatureInvalid) return Fail("Server response signature is invalid; check name, ownerid and public key (dashboard > Settings > Application credentials)");
+            if (reply.NotFound) return Fail("No application matches this name and ownerid" + where);
+            if (reply.SignatureInvalid) return Fail("Server response signature is invalid; check the public key" + where);
             if (!Finish(reply)) return false;
             var data = reply.Object();
             AppData.Version = S(data, "version");
@@ -403,6 +411,18 @@ namespace AuthPro
             AppData.NumKeys = ((long)N(data, "keys")).ToString(CultureInfo.InvariantCulture);
             AppData.NumOnlineUsers = ((long)N(data, "online_users")).ToString(CultureInfo.InvariantCulture);
             return true;
+        }
+
+        /// <summary>Usernames of the accounts online in the last 5 minutes (at most 1000). Empty on failure; see Response.</summary>
+        public async Task<List<string>> FetchOnlineAsync()
+        {
+            var users = new List<string>();
+            if (!Ready(true)) return users;
+            var reply = await PostAsync("/v1/online", SessionFields()).ConfigureAwait(false);
+            if (!Finish(reply)) return users;
+            if (reply.Object()?.TryGetValue("users", out var list) == true && list is List<object> items)
+                users.AddRange(items.OfType<string>());
+            return users;
         }
 
         /// <summary>Ends the session; it is forgotten locally even if the server is unreachable.</summary>
